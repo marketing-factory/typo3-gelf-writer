@@ -20,9 +20,9 @@ use TYPO3\CMS\Core\Log\Writer\WriterInterface;
  * @package Mfc\Typo3\GelfWriter\src\Writer
  * @author Christian Spoo <christian.spoo@marketing-factory.de>
  */
-class GelfWriter extends AbstractWriter implements WriterInterface
+class GelfWriter extends AbstractWriter
 {
-    private Publisher $publisher;
+    private readonly Publisher $publisher;
 
     protected string $hostname = '';
     protected int $port = 12201;
@@ -38,7 +38,7 @@ class GelfWriter extends AbstractWriter implements WriterInterface
         $this->publisher = $this->createPublisher();
     }
 
-    public function writeLog(LogRecord $record)
+    public function writeLog(LogRecord $record): WriterInterface|static
     {
         $host = php_uname('n');
         $recordLevel = $record->getLevel();
@@ -73,9 +73,11 @@ class GelfWriter extends AbstractWriter implements WriterInterface
 
         try {
             $this->publisher->publish($message);
-        } catch (\Exception $ex) {
+        } catch (\Throwable) {
             // Silence exception
         }
+
+        return $this;
     }
 
     /**
@@ -84,31 +86,24 @@ class GelfWriter extends AbstractWriter implements WriterInterface
     private function createPublisher(): Publisher
     {
         $publisher = null;
-        if (!empty($this->url)) {
+        if ($this->url !== '' && $this->url !== '0') {
             $transport = HttpTransport::fromUrl($this->url);
             $publisher = new Publisher($transport);
-        } elseif (!empty($this->hostname)) {
-            switch ($this->protocol) {
-                case 'tcp':
-                    $transport = new TcpTransport($this->hostname, $this->port);
-                    break;
-                case 'udp':
-                    $transport = new UdpTransport($this->hostname, $this->port, UdpTransport::CHUNK_SIZE_LAN);
-                    break;
-                case 'http':
-                    $transport = new HttpTransport($this->hostname, $this->port);
-                    break;
-                default:
-                    throw new InvalidLogWriterConfigurationException(
-                        "Unknown GELF protocol: \"{$this->protocol}\""
-                    );
-            }
+        } elseif ($this->hostname !== '' && $this->hostname !== '0') {
+            $transport = match ($this->protocol) {
+                'tcp' => new TcpTransport($this->hostname, $this->port),
+                'udp' => new UdpTransport($this->hostname, $this->port, UdpTransport::CHUNK_SIZE_LAN),
+                'http' => new HttpTransport($this->hostname, $this->port),
+                default => throw new InvalidLogWriterConfigurationException(
+                    "Unknown GELF protocol: \"{$this->protocol}\""
+                ),
+            };
 
             $publisher = new Publisher($transport);
         }
 
         if (is_null($publisher)) {
-            $publisher = new Publisher(new UdpTransport());
+            return new Publisher(new UdpTransport());
         }
 
         return $publisher;
